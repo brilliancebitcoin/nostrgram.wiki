@@ -1,0 +1,15 @@
+TLDR: I added a field called lud06 to user metadata and put an lnurl paycode in there. On a user's profile page, if their metadata has that field in it, I show a tip button that pulls up a qr code with their lnurl in it.
+
+Long version: I wanted to generate a lightning wallet for each user as soon as they load up anigma the first time, and I wanted it to stay with them if they migrate their private key to another device. I chose to use lnbits for the following reasons:
+
+- you can generate an lnbits wallet via a simple GET request
+- storing/retrieving your wallet only requires remembering a single string (nostr has pretty good tooling for that)
+- lnbits has a great api including support for generating lud06 paycodes
+- lnbits is easy to self host if users want self-sovereignty
+- if you default to the demo server at legend.lnbits.com, users won't have to worry about channel management
+
+I store wallet info in the user's localStorage as well as in a nostr dm that only the user can decrypt (more on that part later). The localStorage key is "wallet_info" and it consists of a json containing the user's wallet url, their admin api key, their read-only api key, and their wallet id. Upon starting anigma, the app checks to see if this information exists in localStorage. If not, it creates a new account on lnbits and stores the info.
+
+Anigma also stores wallet info in a nostr dm to a keypair that is generated from the user's private key. Basically I take the user's private key, split it in half, reverse the order of the two halves, and then treat that as a new private key for storing wallet_info. I generate a pubkey from the new private key and dm it with the wallet info. Anigma wallets query for dms to this public key on startup, as well as when importing a private key, and if they find a message associated with that public key, they decrypt the wallet info and replace the contents of their localStorage with that. This allows me to "port" wallet info from one device to another.
+
+Another important thing anigma does is create a lud06 paycode for the user. It does this after getting a wallet id. It uses the lnbits api to check if the user already has a lud06 paycode on lnbits, and if so it automatically saves the paycode they most recently created and fires off a metadata post with that lud06 info in it as well as the user's existing name, profile pic, and bio, if they have any. If the user does not already have a lud06 paycode on lnbits, it creates one and then fires off a metadata post with that info. Note that there is currently a bug here: the script for generating new lud06 info via legend.lnbits.com runs concurrently with the script that checks if you already have lud06 info in your metadata, and sometimes (rarely) lnbits returns your lud06 data faster than nostr relays return your existing metadata. When that happens, your metadata gets overwritten by a new metadata post containing only a lud06 paycode, essentially nuking your profile metadata, which you then have to recreate. I will work on fixing this bug.
